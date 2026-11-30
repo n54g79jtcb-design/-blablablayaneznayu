@@ -60,6 +60,41 @@
   async function signUp(email,password){
     return authFetch("/auth/v1/signup",{method:"POST",headers:{"Redirect-To":new URL("./",window.location.href).href},body:JSON.stringify({email,password,data:{app:"korean-study"}})});
   }
+
+  async function requestPasswordReset(email){
+    const redirect = new URL("./", window.location.href).href;
+    return authFetch("/auth/v1/recover?redirect_to="+encodeURIComponent(redirect),{
+      method:"POST",
+      headers:{"Redirect-To":redirect},
+      body:JSON.stringify({email})
+    });
+  }
+
+  function handleRecoveryLink(){
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/,""));
+    if(hash.get("type")!=="recovery" || !hash.get("access_token")) return;
+    const token=hash.get("access_token");
+    history.replaceState(null,"",location.pathname+location.search);
+    const backdrop=document.createElement("div");
+    backdrop.className="auth-reset-cover";
+    backdrop.innerHTML='<div class="auth-reset-dialog" role="dialog" aria-modal="true" aria-label="Reset password"><h2>Set a new password</h2><p>Your recovery link was verified. Choose a new password for your Korean Study account.</p><div class="auth-fields"><input id="resetNewPassword" type="password" autocomplete="new-password" placeholder="New password (8+ characters)" minlength="8"><input id="resetConfirmPassword" type="password" autocomplete="new-password" placeholder="Confirm new password"></div><div class="auth-actions"><button class="auth-btn" id="resetSavePassword">Save new password</button></div><div class="auth-message" role="status" id="resetPasswordStatus"></div></div>';
+    document.body.appendChild(backdrop);
+    document.getElementById("resetSavePassword").onclick=async()=>{
+      const password=document.getElementById("resetNewPassword").value;
+      const confirm=document.getElementById("resetConfirmPassword").value;
+      const status=document.getElementById("resetPasswordStatus");
+      if(password.length<8){status.textContent="Please use at least 8 characters.";return;}
+      if(password!==confirm){status.textContent="Passwords do not match.";return;}
+      const button=document.getElementById("resetSavePassword");
+      button.disabled=true;status.textContent="Updating password…";
+      try{
+        await authFetch("/auth/v1/user",{method:"PUT",token,body:JSON.stringify({password})});
+        backdrop.innerHTML='<div class="auth-reset-dialog" role="status"><h2>Password updated ✓</h2><p>Your password has been changed. Return to Account and log in with your new password.</p><button class="auth-btn" id="resetFinish">Go to Account</button></div>';
+        document.getElementById("resetFinish").onclick=()=>{backdrop.remove();const tab=document.querySelector('[data-tab="accountSection"]');if(tab)tab.click();};
+      }catch(e){status.textContent=e.message;button.disabled=false;}
+    };
+  }
+
   async function signIn(email,password){
     const data=await authFetch("/auth/v1/token?grant_type=password",{method:"POST",body:JSON.stringify({email,password})});
     saveSession(data); await initialCloudSync(); return data;
@@ -119,7 +154,8 @@
   style.textContent=`
     .account-wrap{display:grid;gap:14px}.account-card{border:1px solid rgba(255,255,255,.9);background:linear-gradient(145deg,rgba(255,255,255,.8),rgba(247,233,238,.68));border-radius:22px;padding:22px;box-shadow:var(--small-shadow)}
     .account-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.account-card h3{margin:0 0 10px;color:#654b55}.account-card p{color:var(--muted);line-height:1.55}.auth-fields{display:grid;gap:10px;margin-top:14px}.auth-fields input{min-height:48px;border:1px solid var(--border);border-radius:14px;background:rgba(255,255,255,.72);padding:0 14px;color:var(--text);outline:none}.auth-fields input:focus{border-color:#dca7bb}.auth-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}.auth-btn{min-height:44px;border:1px solid var(--border);border-radius:999px;background:linear-gradient(145deg,#fffafd,#efd0db);padding:0 16px;color:var(--text);font-weight:650}.auth-btn.secondary{background:rgba(255,255,255,.5)}.account-email{font-size:18px;font-weight:700;color:#654b55}.sync-status{color:#9a7080;font-size:13px;margin-top:7px}.auth-message{min-height:20px;color:#9a7080;font-size:14px;margin-top:9px}.cloud-badge{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(205,153,173,.3);border-radius:999px;padding:5px 9px;background:rgba(255,255,255,.6);font-size:12px;color:#8d6877}
-    @media(max-width:760px){.account-grid{grid-template-columns:1fr}}
+.auth-recovery-panel{border-top:1px solid rgba(205,153,173,.28);margin-top:14px;padding-top:14px}.auth-recovery-panel p{font-size:14px}.auth-reset-cover{position:fixed;inset:0;z-index:99999;display:grid;place-items:center;padding:16px;background:rgba(38,26,35,.62);overflow:auto}.auth-reset-dialog{width:min(450px,100%);max-height:90vh;overflow:auto;padding:28px;border-radius:24px;background:linear-gradient(145deg,#fffafb,#f7dce7);box-shadow:0 20px 75px #58364750;color:#634a55}.auth-reset-dialog h2{font-size:28px}.auth-reset-dialog p{font-size:15px;line-height:1.5}.auth-reset-dialog .auth-fields input{width:100%}
+        @media(max-width:760px){.account-grid{grid-template-columns:1fr}}
   `;
   document.head.appendChild(style);
 
@@ -145,7 +181,20 @@
       document.getElementById("loadCloudBtn").onclick=async()=>{msg("Loading cloud copy…");const ok=await downloadCloud();if(ok){msg("Loaded. Refreshing…");setTimeout(()=>location.reload(),400)}else msg("No cloud copy found yet.");};
       document.getElementById("signOutBtn").onclick=signOut;
     }else{
-      sec.innerHTML=`<div class="section-head"><h2>Account</h2><p>Create an account to keep your progress safe and sync it between devices.</p></div><div class="account-grid"><div class="account-card"><h3>Sign in</h3><div class="auth-fields"><input id="loginEmail" type="email" autocomplete="email" placeholder="Email"><input id="loginPassword" type="password" autocomplete="current-password" placeholder="Password"></div><div class="auth-actions"><button class="auth-btn" id="loginBtn">Log in</button></div><div class="auth-message" id="authMessage"></div></div><div class="account-card"><h3>Create account</h3><p>Your current device progress will become the first cloud copy after your first successful login.</p><div class="auth-fields"><input id="signupEmail" type="email" autocomplete="email" placeholder="Email"><input id="signupPassword" type="password" autocomplete="new-password" placeholder="Password (6+ characters)"></div><div class="auth-actions"><button class="auth-btn" id="signupBtn">Sign up</button></div><div class="auth-message" id="signupMessage"></div></div></div>`;
+      sec.innerHTML=`<div class="section-head"><h2>Account</h2><p>Create an account to keep your progress safe and sync it between devices.</p></div><div class="account-grid"><div class="account-card"><h3>Sign in</h3><div class="auth-fields"><input id="loginEmail" type="email" autocomplete="email" placeholder="Email"><input id="loginPassword" type="password" autocomplete="current-password" placeholder="Password"></div><div class="auth-actions"><button class="auth-btn" id="loginBtn">Log in</button><button class="auth-btn secondary" id="forgotBtn">Forgot password?</button></div><div class="auth-recovery-panel" id="forgotPanel" style="display:none"><p>We will email a secure password-reset link.</p><div class="auth-fields"><input id="forgotEmail" type="email" autocomplete="email" placeholder="Your account email"></div><div class="auth-actions"><button class="auth-btn" id="sendResetBtn">Send reset email</button></div><div class="auth-message" role="status" id="forgotMessage"></div></div><div class="auth-message" id="authMessage"></div></div><div class="account-card"><h3>Create account</h3><p>Your current device progress will become the first cloud copy after your first successful login.</p><div class="auth-fields"><input id="signupEmail" type="email" autocomplete="email" placeholder="Email"><input id="signupPassword" type="password" autocomplete="new-password" placeholder="Password (6+ characters)"></div><div class="auth-actions"><button class="auth-btn" id="signupBtn">Sign up</button></div><div class="auth-message" id="signupMessage"></div></div></div>`;
+      document.getElementById("forgotBtn").onclick=()=>{
+        const panel=document.getElementById("forgotPanel");
+        panel.style.display=panel.style.display==="none"?"block":"none";
+        document.getElementById("forgotEmail").value=document.getElementById("loginEmail").value.trim();
+      };
+      document.getElementById("sendResetBtn").onclick=async()=>{
+        const el=document.getElementById("forgotMessage");
+        const email=document.getElementById("forgotEmail").value.trim();
+        if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){el.textContent="Enter a valid email address.";return;}
+        const b=document.getElementById("sendResetBtn");b.disabled=true;el.textContent="Sending recovery email…";
+        try{await requestPasswordReset(email);el.textContent="If this email has an account, a reset link has been sent. Open it on this device.";}
+        catch(e){el.textContent=e.message;}finally{b.disabled=false;}
+      };
       document.getElementById("loginBtn").onclick=async()=>{const email=document.getElementById("loginEmail").value.trim(),password=document.getElementById("loginPassword").value;msg("Signing in…");try{await signIn(email,password);msg("Signed in ✓");renderAccount()}catch(e){msg(e.message)}};
       document.getElementById("signupBtn").onclick=async()=>{const email=document.getElementById("signupEmail").value.trim(),password=document.getElementById("signupPassword").value,el=document.getElementById("signupMessage");el.textContent="Creating account…";try{const data=await signUp(email,password);if(data.session||data.access_token){saveSession(data.session||data);await initialCloudSync();el.textContent="Account created ✓";renderAccount()}else{el.textContent="Account created. Check your email to confirm it, then come back and log in."}}catch(e){el.textContent=e.message}};
     }
@@ -155,6 +204,7 @@
     addAccountTab();
     if(session?.access_token){ await ensureSession(); }
     renderAccount();
+    handleRecoveryLink();
     if(session?.access_token) setTimeout(()=>initialCloudSync(),700);
   }
   setTimeout(init,500);
