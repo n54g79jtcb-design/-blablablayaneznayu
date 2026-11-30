@@ -32,7 +32,9 @@
   }
 
   async function authFetch(path, options={}){
-    const r=await fetch(SUPABASE_URL+path,{...options,headers:{...apiHeaders(options.token),...(options.headers||{})}});
+    let r;
+    try { r=await fetch(SUPABASE_URL+path,{...options,headers:{...apiHeaders(options.token),...(options.headers||{})}}); }
+    catch(e){ throw new Error("Cannot connect to the account server. Supabase may be temporarily paused or unavailable. Try again after the service is restored."); }
     const text=await r.text(); let data={}; try{data=text?JSON.parse(text):{}}catch{data={message:text}};
     if(!r.ok) throw new Error(data.msg||data.message||data.error_description||data.error||`Request failed (${r.status})`);
     return data;
